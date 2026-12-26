@@ -3,9 +3,6 @@
 /* Import TerraView styles */
 @import "./styles/TerraView.css";
 
-/* Leaflet CSS (required for 2D map) */
-@import "leaflet/dist/leaflet.css";
-
 body {
   margin: 0;
   min-width: 320px;

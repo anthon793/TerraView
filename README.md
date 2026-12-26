@@ -29,6 +29,14 @@ TerraView is an interactive web application that allows users to explore the wor
 - Rendering: WebGL/Three.js via globe.gl; Canvas API for flag color extraction
 - APIs & Data Sources: REST Countries (metadata), World Bank (population), curated cultural facts
 
+### Country data
+
+The popup reads basic details from `src/data/countries.js`, a snapshot of
+[REST Countries v3.1](https://github.com/restcountries/restcountries/blob/master/src/main/resources/countriesV3.1.json).
+Refresh this file to update the bundled population estimates and other details.
+Flag images, extra Wikipedia facts and World Bank estimates load separately.
+Run `node --test` to check country selection without network access.
+
 ## Project Structure
 
 ```
@@ -70,8 +78,16 @@ globe/
 ## Project Setup
 
 ### Prerequisites
-- Node.js (v20.13.1 or higher recommended)
+- Node.js 22.12+ (Node 22 recommended)
 - npm (v10.5.2 or higher)
+
+### Optional CARTO basemap
+
+The 2D map shows interactive country polygons without a key. To add background tiles,
+copy `.env.example` to `.env` if needed, then set `VITE_CARTO_API_KEY` to your
+[CARTO Basemaps key](https://carto.com/basemaps/apikey). Restart `npm run dev`
+or rebuild for production. Vite exposes this key in the browser. Use a key restricted
+to your development and deployment domains.
 
 ### Installation
 1. Install dependencies

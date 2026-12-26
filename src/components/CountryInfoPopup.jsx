@@ -11,7 +11,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useCountryPopulation } from '../hooks/useCountryPopulation';
 import { useCountryFacts } from '../hooks/useCountryFacts';
-import { getCapital } from '../services/CapitalService';
 
 // ============================================================================
 // Theme Definitions
@@ -93,11 +92,10 @@ function CountryInfoPopup({
   country,
   isOpen,
   onClose,
-  isLoadingCountry = false,
+  selectedName = 'this territory',
   localFacts = [],
   mode = 'globe-political'
 }) {
-  console.log('CountryInfoPopup rendered with:', { isOpen, country, isLoadingCountry, mode });
   const theme = THEMES[mode] || THEMES['globe-political'];
 
   const [showMoreDetails, setShowMoreDetails] = useState(false);
@@ -108,15 +106,8 @@ function CountryInfoPopup({
 
   // Use custom hooks for population and facts
   const population = useCountryPopulation(country);
+  const { accuratePopulation, fetchAccuratePopulation } = population;
   const facts = useCountryFacts(country, localFacts);
-
-  // Reset showMoreDetails and flag loading when country changes
-  useEffect(() => {
-    setShowMoreDetails(false);
-    setFlagLoaded(false);
-    setFlagError(false);
-    setScrolled(false);
-  }, [country?.cca2]);
 
   // Track scroll to adapt header style
   useEffect(() => {
@@ -127,36 +118,18 @@ function CountryInfoPopup({
     return () => el.removeEventListener('scroll', onScroll);
   }, [isOpen]);
 
-  // Preload flag image as soon as we have country data
-  useEffect(() => {
-    if (!country?.flags?.svg && !country?.flags?.png) return;
-
-    const flagUrl = country.flags.svg || country.flags.png;
-    const img = new Image();
-
-    img.onload = () => setFlagLoaded(true);
-    img.onerror = () => setFlagError(true);
-    img.src = flagUrl;
-
-    // Cleanup
-    return () => {
-      img.onload = null;
-      img.onerror = null;
-    };
-  }, [country?.flags?.svg, country?.flags?.png]);
-
   // Prefetch World Bank population data in background when popup opens
   // This makes it feel instant when user clicks "Show More"
   useEffect(() => {
-    if (isOpen && country?.cca2 && !isLoadingCountry && !population.accuratePopulation) {
+    if (isOpen && country?.cca2 && !accuratePopulation) {
       // Prefetch in background after a short delay (to prioritize rendering)
       const timer = setTimeout(() => {
-        population.fetchAccuratePopulation();
+        fetchAccuratePopulation();
       }, 100);
 
       return () => clearTimeout(timer);
     }
-  }, [isOpen, country?.cca2, isLoadingCountry, population.accuratePopulation]);
+  }, [isOpen, country?.cca2, accuratePopulation, fetchAccuratePopulation]);
 
   // Handle Escape key
   useEffect(() => {
@@ -187,8 +160,7 @@ function CountryInfoPopup({
 
   if (!isOpen) return null;
 
-  // Loading state
-  if (isLoadingCountry || !country) {
+  if (!country) {
     return (
       <>
         <div
@@ -207,11 +179,8 @@ function CountryInfoPopup({
             }}
           >
             <div className="flex flex-col items-center space-y-4">
-              <div
-                className="animate-spin rounded-full h-12 w-12 border-4 border-t-transparent"
-                style={{ borderColor: `${theme.spinnerColor}33`, borderTopColor: theme.spinnerColor }}
-              />
-              <p className="font-medium text-center">Loading country information...</p>
+              <p role="status">Details are unavailable for {selectedName}.</p>
+              <button type="button" className="underline" onClick={onClose}>Close</button>
             </div>
           </div>
         </div>
@@ -223,7 +192,7 @@ function CountryInfoPopup({
   const name = country.name?.common || 'Unknown';
   const flag = country.flags?.svg || country.flags?.png || '';
   const region = country.region || 'N/A';
-  const capital = getCapital(country.cca2);
+  const capital = country.capital?.join(', ') || 'N/A';
   const area = country.area ? `${country.area.toLocaleString()} km²` : 'N/A';
   const languages = country.languages
     ? Object.values(country.languages).join(', ')
@@ -394,7 +363,7 @@ function CountryInfoPopup({
                     <span className="text-xs font-bold tracking-[0.2em] uppercase" style={{ color: theme.accentColor }}>
                       /// INTELLIGENCE_LOG
                     </span>
-                    <span className="text-[10px] opacity-50 tracking-widest">SEQ_{Math.floor(Math.random() * 9999)}</span>
+                    <span className="text-[10px] opacity-50 tracking-widest">SEQ_{String(facts.factNumber).padStart(4, '0')}</span>
                   </div>
 
                   <p className="text-sm leading-relaxed mb-3 opacity-90" style={{ color: theme.textColor }}>

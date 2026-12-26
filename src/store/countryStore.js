@@ -10,11 +10,11 @@
  * - Uses a simple pub/sub pattern for state changes
  * - Stores selected country, popup visibility, and loading state
  * - All renderers subscribe to changes and trigger updates
- * - Country data fetching is centralized here
+ * - Country selection is centralized here
  */
 
-import { fetchCountryData } from '../utils/countryMatcher';
-import { getLocalFacts } from '../data/countryFacts';
+import { getCountry } from '../utils/countryMatcher.js';
+import { getLocalFacts } from '../data/countryFacts.js';
 
 // ============================================================================
 // Store State
@@ -24,7 +24,6 @@ const state = {
     selectedCountryName: null,  // Name from GeoJSON properties
     countryData: null,          // Full country data from REST Countries API
     isPanelOpen: false,         // Whether the popup is visible
-    isLoadingCountry: false,    // Loading state for country data fetch
     localFacts: [],             // Local facts for the selected country
 };
 
@@ -68,93 +67,22 @@ function notifySubscribers() {
 // Actions
 // ============================================================================
 
-/**
- * Select a country - triggers data fetch and opens popup
- * 
- * HOW: Extracts country name from GeoJSON polygon properties,
- * fetches full data from REST Countries API, and notifies subscribers.
- * This is called by all renderers when a country is clicked.
- * 
- * @param {Object} polygon - GeoJSON feature from country boundaries
- */
-export async function selectCountry(polygon) {
-    if (!polygon || !polygon.properties) {
-        console.warn('[CountryStore] No polygon or properties found');
-        return;
-    }
+// Publish a complete selection in one update, without an intermediate spinner.
+export function selectCountry(featureOrName) {
+    const data = getCountry(featureOrName);
+    const props = featureOrName?.properties;
+    const name = typeof featureOrName === 'string' ? featureOrName :
+        props?.NAME || props?.name || props?.ADMIN || props?.NAME_ENG || props?.NAME_EN;
+    if (!name && !data) return;
 
-    // Extract country name from various possible GeoJSON property names
-    const countryName = polygon.properties.NAME ||
-        polygon.properties.name ||
-        polygon.properties.ADMIN ||
-        polygon.properties.NAME_ENG ||
-        polygon.properties.NAME_EN;
-
-    if (!countryName) {
-        console.warn('[CountryStore] Country name not found in polygon properties', polygon.properties);
-        return;
-    }
-
-    console.log('[CountryStore] Selecting country:', countryName);
-
-    // Update state - show loading
-    state.selectedCountryName = countryName;
+    state.selectedCountryName = name || data.name.common;
     state.isPanelOpen = true;
-    state.isLoadingCountry = true;
-    state.countryData = null;
-    state.localFacts = [];
+    state.countryData = data;
+    state.localFacts = data ? getLocalFacts(data.cca3) : [];
     notifySubscribers();
-
-    // Fetch country data from REST Countries API
-    try {
-        const data = await fetchCountryData(countryName);
-        console.log('[CountryStore] Country data fetched:', data);
-
-        // Update state with fetched data
-        state.countryData = data;
-        state.localFacts = data?.cca3 ? getLocalFacts(data.cca3) : [];
-        state.isLoadingCountry = false;
-        notifySubscribers();
-    } catch (error) {
-        console.error('[CountryStore] Error fetching country data:', error);
-        state.isLoadingCountry = false;
-        notifySubscribers();
-    }
 }
 
-/**
- * Select a country by name (string) - used by 2D map with Leaflet
- * @param {string} countryName - Name of the country
- */
-export async function selectCountryByName(countryName) {
-    if (!countryName) {
-        console.warn('[CountryStore] No country name provided');
-        return;
-    }
-
-    console.log('[CountryStore] Selecting country by name:', countryName);
-
-    // Update state - show loading
-    state.selectedCountryName = countryName;
-    state.isPanelOpen = true;
-    state.isLoadingCountry = true;
-    state.countryData = null;
-    state.localFacts = [];
-    notifySubscribers();
-
-    // Fetch country data
-    try {
-        const data = await fetchCountryData(countryName);
-        state.countryData = data;
-        state.localFacts = data?.cca3 ? getLocalFacts(data.cca3) : [];
-        state.isLoadingCountry = false;
-        notifySubscribers();
-    } catch (error) {
-        console.error('[CountryStore] Error fetching country data:', error);
-        state.isLoadingCountry = false;
-        notifySubscribers();
-    }
-}
+export const selectCountryByName = selectCountry;
 
 /**
  * Close the country popup/panel

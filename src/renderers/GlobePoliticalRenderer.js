@@ -18,6 +18,7 @@
  */
 
 import Globe from 'globe.gl';
+import { getCountry } from '../utils/countryMatcher';
 import BaseRenderer from './BaseRenderer';
 import { getCountryPalette } from '../utils/flagColorExtractor';
 
@@ -65,38 +66,6 @@ function getBaseColorForFeature(props = {}) {
         props.REGION_UN || props.region_un ||
         props.REGION || props.region;
     return CONTINENT_BASE_COLORS[continent] || CONTINENT_BASE_COLORS.default;
-}
-
-
-
-// ============================================================================
-// Flag Lookup Cache
-// ============================================================================
-
-let flagLookupCache = null;
-
-async function loadFlagLookup() {
-    if (flagLookupCache) return flagLookupCache;
-    try {
-        const res = await fetch('https://restcountries.com/v3.1/all?fields=name,cca3,cca2,region,flags');
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        const map = new Map();
-        data.forEach(entry => {
-            if (entry.cca3) {
-                map.set(entry.cca3.toUpperCase(), {
-                    region: entry.region,
-                    flags: entry.flags,
-                });
-            }
-        });
-        flagLookupCache = map;
-        return map;
-    } catch (err) {
-        console.warn('[GlobePolitical] Failed to load flag lookup:', err);
-        flagLookupCache = new Map();
-        return flagLookupCache;
-    }
 }
 
 // ============================================================================
@@ -428,7 +397,6 @@ export default class GlobePoliticalRenderer extends BaseRenderer {
      * Load flag-derived colors in background
      */
     async loadFlagColors(countries) {
-        const flagMap = await loadFlagLookup();
         const features = countries.features;
         const concurrency = 6;
         let index = 0;
@@ -443,13 +411,7 @@ export default class GlobePoliticalRenderer extends BaseRenderer {
 
             await Promise.all(
                 slice.map(async feature => {
-                    const iso3 = feature.id ||
-                        feature.properties?.ISO_A3 ||
-                        feature.properties?.ADM0_A3 ||
-                        feature.properties?.iso_a3;
-                    if (!iso3) return;
-
-                    const lookup = flagMap.get(String(iso3).toUpperCase());
+                    const lookup = getCountry(feature);
                     if (!lookup) return;
 
                     const countryObj = {

@@ -88,7 +88,6 @@ export default function TerraView() {
     const [popupState, setPopupState] = useState({
         isPanelOpen: false,
         countryData: null,
-        isLoadingCountry: false,
         localFacts: [],
     });
 
@@ -132,8 +131,8 @@ export default function TerraView() {
         const unsubscribeStore = subscribe((state) => {
             setPopupState({
                 isPanelOpen: state.isPanelOpen,
+                selectedCountryName: state.selectedCountryName,
                 countryData: state.countryData,
-                isLoadingCountry: state.isLoadingCountry,
                 localFacts: state.localFacts,
             });
         });
@@ -203,10 +202,11 @@ export default function TerraView() {
 
             {/* Country Info Popup - Shared across all modes */}
             <CountryInfoPopup
+                key={popupState.countryData?.cca2}
+                selectedName={popupState.selectedCountryName}
                 country={popupState.countryData}
                 isOpen={popupState.isPanelOpen}
                 onClose={handleClosePopup}
-                isLoadingCountry={popupState.isLoadingCountry}
                 localFacts={popupState.localFacts}
                 mode={currentMode}
             />

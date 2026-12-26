@@ -124,9 +124,8 @@ export default class BaseRenderer {
     /**
      * Focus camera on a specific country feature
      * Must be implemented by subclasses
-     * @param {Object} feature - GeoJSON feature to focus on
      */
-    focusOnCountry(feature) {
+    focusOnCountry() {
         console.warn('focusOnCountry not implemented for this renderer');
     }
 

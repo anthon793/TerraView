@@ -25,7 +25,7 @@ import GlobePoliticalRenderer from '../renderers/GlobePoliticalRenderer';
 import GlobeSatelliteRenderer from '../renderers/GlobeSatelliteRenderer';
 import FlatMapRenderer from '../renderers/FlatMapRenderer';
 import { selectCountry } from '../store/countryStore';
-import { fetchCountryData } from '../utils/countryMatcher';
+import { getCountry } from '../utils/countryMatcher';
 
 // ============================================================================
 // Mode Definitions
@@ -93,7 +93,6 @@ export default class RenderModeController {
 
         // GeoJSON features confirmed to resolve through REST Countries.
         this.randomSelectableFeatures = null;
-        this.randomSelectableFeaturesPromise = null;
 
         // Loading state
         this.isLoading = false;
@@ -252,7 +251,7 @@ export default class RenderModeController {
     /**
      * Select a random country and fly to it
      */
-    async selectRandomCountry() {
+    selectRandomCountry() {
         // Ensure we have country data
         if (!this.sharedGeoJson || !this.sharedGeoJson.features || this.sharedGeoJson.features.length === 0) {
             console.warn('[ModeController] No shared GeoJSON data available for random selection');
@@ -265,7 +264,7 @@ export default class RenderModeController {
             if (!this.sharedGeoJson) return;
         }
 
-        const features = await this.getRandomSelectableFeatures();
+        const features = this.getRandomSelectableFeatures();
         if (!features || features.length === 0) {
             console.warn('[ModeController] No selectable countries available for random selection');
             return;
@@ -295,45 +294,9 @@ export default class RenderModeController {
      * WHY: Some GeoJSON features use names REST Countries cannot match. Validating
      * once keeps Surprise Me from flying to a country with an empty popup.
      */
-    async getRandomSelectableFeatures() {
-        if (this.randomSelectableFeatures) {
-            return this.randomSelectableFeatures;
-        }
-
-        if (this.randomSelectableFeaturesPromise) {
-            return this.randomSelectableFeaturesPromise;
-        }
-
-        this.randomSelectableFeaturesPromise = (async () => {
-            const features = this.sharedGeoJson?.features || [];
-            const selectable = [];
-
-            for (const feature of features) {
-                const countryName = feature?.properties?.NAME ||
-                    feature?.properties?.name ||
-                    feature?.properties?.ADMIN ||
-                    feature?.properties?.NAME_ENG ||
-                    feature?.properties?.NAME_EN;
-
-                if (!countryName) continue;
-
-                const countryData = await fetchCountryData(countryName);
-                if (countryData) {
-                    selectable.push(feature);
-                }
-            }
-
-            this.randomSelectableFeatures = selectable;
-            this.randomSelectableFeaturesPromise = null;
-            console.log('[ModeController] Validated random country pool:', selectable.length);
-            return selectable;
-        })().catch(error => {
-            this.randomSelectableFeaturesPromise = null;
-            console.error('[ModeController] Failed to validate random country pool:', error);
-            return [];
-        });
-
-        return this.randomSelectableFeaturesPromise;
+    getRandomSelectableFeatures() {
+        this.randomSelectableFeatures ??= this.sharedGeoJson.features.filter(feature => getCountry(feature));
+        return this.randomSelectableFeatures;
     }
 
     /**
@@ -379,7 +342,6 @@ export default class RenderModeController {
         this.currentMode = null;
         this.sharedGeoJson = null;
         this.randomSelectableFeatures = null;
-        this.randomSelectableFeaturesPromise = null;
         this.modeChangeSubscribers.clear();
 
         console.log('[ModeController] All renderers destroyed');

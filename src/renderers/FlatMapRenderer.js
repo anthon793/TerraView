@@ -24,6 +24,7 @@
 
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { getCountry } from '../utils/countryMatcher';
 import BaseRenderer from './BaseRenderer';
 import { getCountryPalette } from '../utils/flagColorExtractor';
 
@@ -31,13 +32,9 @@ import { getCountryPalette } from '../utils/flagColorExtractor';
 // Constants
 // ============================================================================
 
-// Tile layer for the base map (uses OpenStreetMap for reliability)
-// For a cleaner look, we use CartoDB Positron (light theme)
+const CARTO_API_KEY = import.meta.env.VITE_CARTO_API_KEY?.trim();
 const TILE_LAYER_URL = 'https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png';
 const TILE_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
-
-// Alternative: Dark theme
-const DARK_TILE_URL = 'https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png';
 
 // Country polygon styling
 const COUNTRY_COLORS = [
@@ -69,33 +66,6 @@ function getBaseColorForFeature(props = {}) {
 
 function getCountryColor(index) {
     return COUNTRY_COLORS[index % COUNTRY_COLORS.length];
-}
-
-// Flag Cache (Shared in module scope)
-let flagLookupCache = null;
-
-async function loadFlagLookup() {
-    if (flagLookupCache) return flagLookupCache;
-    try {
-        const res = await fetch('https://restcountries.com/v3.1/all?fields=name,cca3,cca2,region,flags');
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        const map = new Map();
-        data.forEach(entry => {
-            if (entry.cca3) {
-                map.set(entry.cca3.toUpperCase(), {
-                    region: entry.region,
-                    flags: entry.flags,
-                });
-            }
-        });
-        flagLookupCache = map;
-        return map;
-    } catch (err) {
-        console.warn('[FlatMap] Failed to load flag lookup:', err);
-        flagLookupCache = new Map();
-        return flagLookupCache;
-    }
 }
 
 // ============================================================================
@@ -160,11 +130,13 @@ export default class FlatMapRenderer extends BaseRenderer {
             attributionControl: true,  // Show attribution
         });
 
-        // Add tile layer (base map)
-        L.tileLayer(TILE_LAYER_URL, {
-            attribution: TILE_ATTRIBUTION,
-            maxZoom: 18,
-        }).addTo(this.map);
+        // Without a key, keep the interactive GeoJSON layer on a plain ocean.
+        if (CARTO_API_KEY) {
+            L.tileLayer(`${TILE_LAYER_URL}?key=${encodeURIComponent(CARTO_API_KEY)}`, {
+                attribution: TILE_ATTRIBUTION,
+                maxZoom: 18,
+            }).addTo(this.map);
+        }
 
         this.map.on('movestart', this.handleMapNavigationStart);
         this.map.on('zoomstart', this.handleMapNavigationStart);
@@ -286,7 +258,6 @@ export default class FlatMapRenderer extends BaseRenderer {
      * Load flag-derived colors in background for Flat Map
      */
     async loadFlagColors(countries) {
-        const flagMap = await loadFlagLookup();
         const features = countries.features;
         const concurrency = 10;
         let index = 0;
@@ -304,13 +275,7 @@ export default class FlatMapRenderer extends BaseRenderer {
                     // Skip if we already have a specialized color (from shared state)
                     if (feature.color && feature.color !== feature.baseColor) return;
 
-                    const iso3 = feature.id ||
-                        feature.properties?.ISO_A3 ||
-                        feature.properties?.ADM0_A3 ||
-                        feature.properties?.iso_a3;
-                    if (!iso3) return;
-
-                    const lookup = flagMap.get(String(iso3).toUpperCase());
+                    const lookup = getCountry(feature);
                     if (!lookup) return;
 
                     try {

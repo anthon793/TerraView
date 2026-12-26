@@ -13,7 +13,7 @@ import { fetchWikipediaSummary, getRandomFact, getAllFacts } from '../utils/funF
 
 export function useCountryFacts(countryData, localFacts = []) {
   const [wikipediaFacts, setWikipediaFacts] = useState(null);
-  const [currentFact, setCurrentFact] = useState(null);
+  const [currentFact, setCurrentFact] = useState(() => localFacts[0] ?? null);
   const [isLoading, setIsLoading] = useState(false);
 
   /**
@@ -30,14 +30,13 @@ export function useCountryFacts(countryData, localFacts = []) {
         const facts = await fetchWikipediaSummary(countryData.name.common);
         setWikipediaFacts(facts);
         
-        // Set initial random fact
-        const initialFact = getRandomFact(facts, localFacts);
-        setCurrentFact(initialFact);
+        // Keep the visible fact stable when the extra facts arrive.
+        setCurrentFact(current => current ?? getRandomFact(facts, localFacts));
       } catch (error) {
         console.error('Error fetching facts:', error);
         // Fallback to local facts only
         const fallbackFact = getRandomFact([], localFacts);
-        setCurrentFact(fallbackFact);
+        setCurrentFact(current => current ?? fallbackFact);
       } finally {
         setIsLoading(false);
       }
@@ -77,6 +76,7 @@ export function useCountryFacts(countryData, localFacts = []) {
     getNextFact,
     isLoading,
     totalFacts: allAvailableFacts.length,
+    factNumber: allAvailableFacts.indexOf(currentFact) + 1,
     hasFacts: allAvailableFacts.length > 0
   };
 }

@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import Globe from 'globe.gl';
-import * as d3 from 'd3';
 import CountryInfoPopup from './CountryInfoPopup';
-import { fetchCountryData } from '../utils/countryMatcher';
+import { getCountry } from '../utils/countryMatcher';
 import { getCountryPalette } from '../utils/flagColorExtractor';
 import { getLocalFacts } from '../data/countryFacts';
 
 /**
  * GlobeView Component
  * 
- * Renders a 3D rotating globe with colorful country boundaries and labels.
+ * Renders a 3D rotating globe with colorful country boundaries.
  * This is the initial view where users can see and interact with the world map.
  * 
  * Why this approach:
@@ -18,7 +17,6 @@ import { getLocalFacts } from '../data/countryFacts';
  * - useEffect handles the initialization and cleanup of the globe
  * - Loading GeoJSON from CDN avoids storing large files locally (MVP approach)
  * - polygonsData renders country boundaries as 3D polygons on the globe
- * - labelsData displays country names on the globe
  * - D3.js is used to calculate country centroids for label placement
  */
 
@@ -67,33 +65,6 @@ const CONTINENT_BASE_COLORS = {
   default: '#B1C4BB',
 };
 
-// Cache for flag lookup by ISO3
-let flagLookupCache = null;
-
-async function loadFlagLookup() {
-  if (flagLookupCache) return flagLookupCache;
-  try {
-    const res = await fetch('https://restcountries.com/v3.1/all?fields=name,cca3,cca2,region,flags');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const map = new Map();
-    data.forEach(entry => {
-      if (entry.cca3) {
-        map.set(entry.cca3.toUpperCase(), {
-          region: entry.region,
-          flags: entry.flags,
-        });
-      }
-    });
-    flagLookupCache = map;
-    return map;
-  } catch (err) {
-    console.warn('Failed to load flag lookup, will use base colors only', err);
-    flagLookupCache = new Map();
-    return flagLookupCache;
-  }
-}
-
 /**
  * Generate a color for a country based on its index
  * This ensures each country gets a distinct color
@@ -108,92 +79,31 @@ function getBaseColorForFeature(props = {}) {
   return CONTINENT_BASE_COLORS[continent] || CONTINENT_BASE_COLORS.default;
 }
 
-/**
- * Calculate the centroid of a GeoJSON feature
- * Used to position country name labels
- */
-function getCentroid(feature) {
-  if (feature.geometry.type === 'Polygon') {
-    return d3.geoCentroid(feature);
-  } else if (feature.geometry.type === 'MultiPolygon') {
-    // For MultiPolygon, calculate centroid of the largest polygon
-    const polygons = feature.geometry.coordinates;
-    let largestArea = 0;
-    let largestPolygon = polygons[0];
-    
-    polygons.forEach(polygon => {
-      const area = d3.geoArea({ type: 'Polygon', coordinates: polygon });
-      if (area > largestArea) {
-        largestArea = area;
-        largestPolygon = polygon;
-      }
-    });
-    
-    return d3.geoCentroid({ type: 'Polygon', coordinates: largestPolygon });
-  }
-  return d3.geoCentroid(feature);
-}
-
 function GlobeView() {
   const globeEl = useRef(null);
   const globeRef = useRef(null);
   const isDraggingRef = useRef(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [selectedCountry, setSelectedCountry] = useState(null);
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [countryData, setCountryData] = useState(null);
-  const [isLoadingCountry, setIsLoadingCountry] = useState(false);
-  
-  // Handle country click - memoized to avoid recreation on every render
-  const handleCountryClick = useCallback(async (polygon, event, info) => {
-    console.log('Polygon clicked!', polygon, event, info);
-    
-    if (!polygon || !polygon.properties) {
-      console.warn('No polygon or properties found');
-      return;
-    }
-    
-    // Get country name from GeoJSON properties
-    const countryName = polygon.properties.NAME || 
-                       polygon.properties.name || 
-                       polygon.properties.ADMIN || 
-                       polygon.properties.NAME_ENG || 
-                       polygon.properties.NAME_EN;
-    
-    if (!countryName) {
-      console.warn('Country name not found in polygon properties', polygon.properties);
-      return;
-    }
-    
-    console.log('Opening panel for:', countryName);
-    console.log('Setting isPanelOpen to true');
-    
-    setIsLoadingCountry(true);
+  const handleCountryClick = useCallback((polygon) => {
+    setCountryData(getCountry(polygon));
     setIsPanelOpen(true);
-    setSelectedCountry(countryName);
-    
-    console.log('State updated, fetching country data...');
-    
-    // Fetch country data from API
-    const data = await fetchCountryData(countryName);
-    console.log('Country data fetched:', data);
-    setCountryData(data);
-    setIsLoadingCountry(false);
   }, []);
-  
+
   // Close panel
   const handleClosePanel = useCallback(() => {
     setIsPanelOpen(false);
-    setSelectedCountry(null);
     setCountryData(null);
   }, []);
 
   useEffect(() => {
     // Initialize the globe only if the ref is available
-    if (!globeEl.current) return;
+    const element = globeEl.current;
+    if (!element) return;
 
     // Create a new Globe instance
-    const globe = Globe()(globeEl.current);
+    const globe = Globe()(element);
 
     // Store globe instance for cleanup
     globeRef.current = globe;
@@ -244,16 +154,6 @@ function GlobeView() {
     // This is crucial for polygon clicks to work
     globe.enablePointerInteraction(true);
     
-    // Test: Add a simple click handler to verify clicks are working
-    if (globeEl.current) {
-      const testClickHandler = (e) => {
-        console.log('Canvas clicked at:', e.clientX, e.clientY);
-      };
-      globeEl.current.addEventListener('click', testClickHandler);
-      
-      // Store for cleanup
-      globeEl.current._testClickHandler = testClickHandler;
-    }
 
     // Set initial camera position and zoom level
     let currentAltitude = 2.5; // Store current altitude for zoom control
@@ -299,38 +199,13 @@ function GlobeView() {
     };
     
     // Add wheel event listener
-    if (globeEl.current) {
-      globeEl.current.addEventListener('wheel', handleWheel, { passive: false });
-    }
+    element.addEventListener('wheel', handleWheel, { passive: false });
 
     // Load country boundaries from GeoJSON
     // Using a reliable CDN source for world countries GeoJSON
     fetch('https://raw.githubusercontent.com/holtzy/D3-graph-gallery/master/DATA/world.geojson')
       .then(res => res.json())
       .then(countries => {
-        // Prepare labels data for country names
-        // Handle different possible property names in GeoJSON (NAME, name, ADMIN, etc.)
-        const labels = countries.features
-          .filter(feature => {
-            const props = feature.properties;
-            return props.NAME || props.name || props.ADMIN || props.NAME_ENG || props.NAME_EN;
-          })
-          .map(feature => {
-            const props = feature.properties;
-            const countryName = props.NAME || props.name || props.ADMIN || props.NAME_ENG || props.NAME_EN || 'Unknown';
-            const [lng, lat] = getCentroid(feature);
-            // Scale label size - larger countries get bigger labels
-            const area = feature.properties.AREA || feature.properties.area || 1;
-            const size = Math.max(0.4, Math.min(1.2, Math.log10(area + 1) / 3));
-            
-            return {
-              lat,
-              lng,
-              text: countryName,
-              size: size
-            };
-          });
-
         // Add country polygons to the globe with earth-toned bases (per continent)
         // Initial color keeps the globe grounded even before flag accents load
         countries.features.forEach((feature, index) => {
@@ -364,7 +239,6 @@ function GlobeView() {
 
         // Asynchronously enrich colors using flag-derived palettes in small batches (non-blocking)
         (async () => {
-          const flagMap = await loadFlagLookup();
           const features = countries.features;
           const concurrency = 6;
           let index = 0;
@@ -377,10 +251,7 @@ function GlobeView() {
 
             await Promise.all(
               slice.map(async feature => {
-                const iso3 = feature.id || feature.properties?.ISO_A3 || feature.properties?.ADM0_A3 || feature.properties?.iso_a3;
-                if (!iso3) return;
-
-                const lookup = flagMap.get(String(iso3).toUpperCase());
+                const lookup = getCountry(feature);
                 if (!lookup) return;
 
                 const countryObj = {
@@ -391,7 +262,7 @@ function GlobeView() {
                 try {
                   const palette = await getCountryPalette(countryObj, { baseColor: feature.baseColor });
                   feature.color = palette.accent || feature.baseColor;
-                } catch (err) {
+                } catch {
                   feature.color = feature.baseColor;
                 }
               })
@@ -448,20 +319,17 @@ function GlobeView() {
     let rotation = 0;
     
     // Add event listeners for mouse and touch interactions
-    if (globeEl.current) {
-      globeEl.current.addEventListener('mousedown', handleInteractionStart);
-      globeEl.current.addEventListener('mouseup', handleInteractionEnd);
-      globeEl.current.addEventListener('mousemove', (e) => {
-        handleMouseMove(e);
-        if (e.buttons > 0) {
-          handleInteractionStart(e);
-        }
-      });
-      // Wheel event is handled separately by handleWheel for zoom functionality
-      globeEl.current.addEventListener('touchstart', handleInteractionStart);
-      globeEl.current.addEventListener('touchend', handleInteractionEnd);
-      globeEl.current.addEventListener('touchmove', handleInteractionStart);
-    }
+    const onMouseMove = (event) => {
+      handleMouseMove(event);
+      if (event.buttons > 0) handleInteractionStart(event);
+    };
+    element.addEventListener('mousedown', handleInteractionStart);
+    element.addEventListener('mouseup', handleInteractionEnd);
+    element.addEventListener('mousemove', onMouseMove);
+    // Wheel event is handled separately by handleWheel for zoom functionality
+    element.addEventListener('touchstart', handleInteractionStart);
+    element.addEventListener('touchend', handleInteractionEnd);
+    element.addEventListener('touchmove', handleInteractionStart);
     
     const animate = () => {
       // Update controls (required for damping to work)
@@ -486,21 +354,15 @@ function GlobeView() {
         cancelAnimationFrame(animationFrameId);
       }
       // Remove event listeners
-      if (globeEl.current) {
-        globeEl.current.removeEventListener('mousedown', handleInteractionStart);
-        globeEl.current.removeEventListener('mouseup', handleInteractionEnd);
-        globeEl.current.removeEventListener('mousemove', handleInteractionStart);
-        globeEl.current.removeEventListener('wheel', handleWheel);
-        globeEl.current.removeEventListener('touchstart', handleInteractionStart);
-        globeEl.current.removeEventListener('touchend', handleInteractionEnd);
-        globeEl.current.removeEventListener('touchmove', handleInteractionStart);
-      }
-      // Clear the globe instance
-      if (globeEl.current && globeEl.current.children) {
-        // globe.gl handles cleanup automatically when the DOM element is removed
-      }
+      element.removeEventListener('mousedown', handleInteractionStart);
+      element.removeEventListener('mouseup', handleInteractionEnd);
+      element.removeEventListener('mousemove', onMouseMove);
+      element.removeEventListener('wheel', handleWheel);
+      element.removeEventListener('touchstart', handleInteractionStart);
+      element.removeEventListener('touchend', handleInteractionEnd);
+      element.removeEventListener('touchmove', handleInteractionStart);
     };
-  }, []);
+  }, [handleCountryClick]);
 
   return (
     <div
@@ -518,10 +380,10 @@ function GlobeView() {
       
       {/* Country Info Popup */}
       <CountryInfoPopup
+        key={countryData?.cca2}
         country={countryData}
         isOpen={isPanelOpen}
         onClose={handleClosePanel}
-        isLoadingCountry={isLoadingCountry}
         localFacts={countryData?.cca3 ? getLocalFacts(countryData.cca3) : []}
       />
     </div>
